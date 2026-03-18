@@ -1,0 +1,43 @@
+erDiagram
+    %% Flight Service Database
+    Flight {
+        uuid id PK
+        varchar flight_number
+        varchar airline
+        varchar origin "IATA code"
+        varchar destination "IATA code"
+        date departure_date
+        timestamp departure_time
+        timestamp arrival_time
+        int total_seats "CHECK (total_seats > 0)"
+        int available_seats "CHECK (available_seats >= 0)"
+        decimal price "CHECK (price > 0)"
+        varchar status "SCHEDULED, DEPARTED, CANCELLED, COMPLETED"
+        %% UNIQUE (flight_number, departure_date)
+    }
+
+    SeatReservation {
+        uuid id PK
+        uuid flight_id FK
+        uuid booking_id "UNIQUE"
+        int seat_count "CHECK (seat_count > 0)"
+        varchar status "ACTIVE, RELEASED, EXPIRED"
+    }
+
+    Flight ||--o{ SeatReservation : "has"
+
+    %% Booking Service Database
+    Booking {
+        uuid id PK
+        varchar user_id
+        uuid flight_id
+        varchar passenger_name
+        varchar passenger_email
+        int seat_count "CHECK (seat_count > 0)"
+        decimal total_price "CHECK (total_price > 0)"
+        varchar status "CONFIRMED, CANCELLED"
+    }
+
+    %% Logical relationship across services
+    Booking ||--o| SeatReservation : "corresponds to"
+    Booking }o--|| Flight : "references"

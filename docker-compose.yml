@@ -1,0 +1,105 @@
+version: '3.8'
+
+services:
+  redis-master:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis-replica:
+    image: redis:7-alpine
+    command: redis-server --replicaof redis-master 6379
+    depends_on:
+      redis-master:
+        condition: service_healthy
+
+  redis-sentinel:
+    image: bitnami/redis-sentinel:latest
+    environment:
+      - REDIS_MASTER_HOST=redis-master
+      - REDIS_MASTER_PORT_NUMBER=6379
+      - REDIS_MASTER_SET=mymaster
+      - REDIS_SENTINEL_QUORUM=1
+    ports:
+      - "26379:26379"
+    depends_on:
+      redis-master:
+        condition: service_healthy
+      redis-replica:
+        condition: service_started
+
+  flight-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: flight_user
+      POSTGRES_PASSWORD: flight_password
+      POSTGRES_DB: flight_db
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flight_user -d flight_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  booking-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: booking_user
+      POSTGRES_PASSWORD: booking_password
+      POSTGRES_DB: booking_db
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U booking_user -d booking_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  flight-service:
+    build:
+      context: ./flight-service
+      dockerfile: Dockerfile
+    environment:
+      - DB_HOST=flight-db
+      - DB_PORT=5432
+      - DB_USER=flight_user
+      - DB_PASSWORD=flight_password
+      - DB_NAME=flight_db
+      - GRPC_PORT=50051
+      - API_KEY=secret_api_key
+      - REDIS_SENTINEL_ADDRS=redis-sentinel:26379
+      - REDIS_MASTER_NAME=mymaster
+    ports:
+      - "50051:50051"
+    depends_on:
+      flight-db:
+        condition: service_healthy
+      redis-sentinel:
+        condition: service_started
+
+  booking-service:
+    build:
+      context: ./booking-service
+      dockerfile: Dockerfile
+    environment:
+      - DB_HOST=booking-db
+      - DB_PORT=5432
+      - DB_USER=booking_user
+      - DB_PASSWORD=booking_password
+      - DB_NAME=booking_db
+      - HTTP_PORT=8080
+      - FLIGHT_SERVICE_ADDR=flight-service:50051
+      - API_KEY=secret_api_key
+      - CB_ERROR_THRESHOLD=5
+      - CB_TIMEOUT_SEC=10
+    ports:
+      - "8080:8080"
+    depends_on:
+      booking-db:
+        condition: service_healthy
+      flight-service:
+        condition: service_started
